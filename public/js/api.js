@@ -73,6 +73,18 @@ export function cancelBooking(reference) {
   return request(`/api/bookings/${encodeURIComponent(reference)}/cancel`, { method: 'POST' });
 }
 
+export function joinWaitlist(details) {
+  return request('/api/waitlist', { method: 'POST', body: details });
+}
+
+export function listWaitlistOffers() {
+  return request('/api/waitlist/offers');
+}
+
+export function acceptWaitlistOffer(offerId) {
+  return request(`/api/waitlist/${encodeURIComponent(offerId)}/accept`, { method: 'POST' });
+}
+
 export function listOrganizerEvents() {
   return request('/api/organizer/events');
 }

@@ -20,5 +20,15 @@ export function openDatabase(databasePath = process.env.DATABASE_PATH ?? default
   if (!userColumns.has('password_hash')) database.exec('ALTER TABLE users ADD COLUMN password_hash TEXT');
   if (!userColumns.has('role')) database.exec('ALTER TABLE users ADD COLUMN role TEXT');
   database.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique ON users(email) WHERE email IS NOT NULL');
+  const bookingColumns = new Set(database.prepare('PRAGMA table_info(bookings)').all().map((column) => column.name));
+  if (!bookingColumns.has('created_at')) database.exec('ALTER TABLE bookings ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0');
+  if (!bookingColumns.has('hold_expires_at')) {
+    database.exec('ALTER TABLE bookings ADD COLUMN hold_expires_at INTEGER NOT NULL DEFAULT 9223372036854775807');
+  }
+  if (!bookingColumns.has('expired_at')) database.exec('ALTER TABLE bookings ADD COLUMN expired_at INTEGER');
+  if (!bookingColumns.has('refund_cents')) database.exec('ALTER TABLE bookings ADD COLUMN refund_cents INTEGER');
+  if (!bookingColumns.has('refund_claimed')) {
+    database.exec('ALTER TABLE bookings ADD COLUMN refund_claimed INTEGER NOT NULL DEFAULT 0');
+  }
   return database;
 }
