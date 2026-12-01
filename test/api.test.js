@@ -3,6 +3,8 @@ import { once } from 'node:events';
 import { describe, it } from 'node:test';
 import { createApp } from '../src/http/app.js';
 
+process.env.JWT_SECRET = 'test-only-secret-that-is-long-enough-123456';
+
 async function startServer(context, options) {
   const server = createApp(options);
   server.listen(0, '127.0.0.1');
@@ -13,9 +15,9 @@ async function startServer(context, options) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-async function request(baseUrl, route, { method = 'GET', userId, body } = {}) {
+async function request(baseUrl, route, { method = 'GET', token, body } = {}) {
   const headers = {};
-  if (userId) headers['x-user-id'] = userId;
+  if (token) headers.authorization = `Bearer ${token}`;
   if (body !== undefined) headers['content-type'] = 'application/json';
   const response = await fetch(`${baseUrl}${route}`, {
     method,
@@ -25,7 +27,16 @@ async function request(baseUrl, route, { method = 'GET', userId, body } = {}) {
   return { status: response.status, body: await response.json() };
 }
 
-describe('Build 4 API', () => {
+async function createAccount(baseUrl, email, role) {
+  const result = await request(baseUrl, '/api/auth/signup', {
+    method: 'POST',
+    body: { email, password: 'valid-password', role }
+  });
+  assert.equal(result.status, 201);
+  return result.body.token;
+}
+
+describe('Ticketing API', () => {
   it('creates, publishes, searches, books, declines, retries payment, and prevents repeat charges', async (context) => {
     let charges = 0;
     const paymentRequests = [];
@@ -38,10 +49,13 @@ describe('Build 4 API', () => {
         }
       }
     });
+    const organizerToken = await createAccount(baseUrl, 'organizer@example.test', 'organizer');
+    const attendeeToken = await createAccount(baseUrl, 'attendee@example.test', 'attendee');
+    const otherAttendeeToken = await createAccount(baseUrl, 'other@example.test', 'attendee');
 
     const created = await request(baseUrl, '/api/events', {
       method: 'POST',
-      userId: 'organizer-1',
+      token: organizerToken,
       body: {
         title: 'Summer Sounds',
         city: 'Lagos',
@@ -55,7 +69,7 @@ describe('Build 4 API', () => {
 
     const tier = await request(baseUrl, `/api/events/${eventId}/tiers`, {
       method: 'POST',
-      userId: 'organizer-1',
+      token: organizerToken,
       body: { name: 'General', priceCents: 2500, capacity: 3 }
     });
     assert.equal(tier.status, 201);
@@ -63,7 +77,7 @@ describe('Build 4 API', () => {
 
     const published = await request(baseUrl, `/api/events/${eventId}/publish`, {
       method: 'POST',
-      userId: 'organizer-1'
+      token: organizerToken
     });
     assert.equal(published.status, 200);
     assert.equal(published.body.status, 'published');
@@ -73,7 +87,7 @@ describe('Build 4 API', () => {
 
     const bookingResponse = await request(baseUrl, '/api/bookings', {
       method: 'POST',
-      userId: 'attendee-1',
+      token: attendeeToken,
       body: { eventId, tierId: tier.body.id, quantity: 2 }
     });
     assert.equal(bookingResponse.status, 201);
@@ -83,15 +97,15 @@ describe('Build 4 API', () => {
 
     const forbiddenPay = await request(baseUrl, `/api/bookings/${reference}/pay`, {
       method: 'POST',
-      userId: 'attendee-2'
+      token: otherAttendeeToken
     });
-    assert.equal(forbiddenPay.status, 403);
-    assert.equal(forbiddenPay.body.error.code, 'FORBIDDEN');
+    assert.equal(forbiddenPay.status, 404);
+    assert.equal(forbiddenPay.body.error.code, 'NOT_FOUND');
     assert.equal(charges, 0);
 
     const declined = await request(baseUrl, `/api/bookings/${reference}/pay`, {
       method: 'POST',
-      userId: 'attendee-1',
+      token: attendeeToken,
       body: { decline: true, cardNumber: 'never-forward-this' }
     });
     assert.equal(declined.status, 402);
@@ -100,14 +114,14 @@ describe('Build 4 API', () => {
 
     const paid = await request(baseUrl, `/api/bookings/${reference}/pay`, {
       method: 'POST',
-      userId: 'attendee-1'
+      token: attendeeToken
     });
     assert.equal(paid.status, 200);
     assert.equal(paid.body.status, 'paid');
 
     const repeatedPayment = await request(baseUrl, `/api/bookings/${reference}/pay`, {
       method: 'POST',
-      userId: 'attendee-1'
+      token: attendeeToken
     });
     assert.equal(repeatedPayment.status, 409);
     assert.equal(repeatedPayment.body.error.code, 'INVALID_TRANSITION');
@@ -116,42 +130,44 @@ describe('Build 4 API', () => {
 
   it('returns consistent errors and cancels only unpaid bookings', async (context) => {
     const baseUrl = await startServer(context);
+    const organizerToken = await createAccount(baseUrl, 'owner@example.test', 'organizer');
+    const attendeeToken = await createAccount(baseUrl, 'buyer@example.test', 'attendee');
     const missingIdentity = await request(baseUrl, '/api/events', {
       method: 'POST',
       body: { title: 'Missing identity', city: 'Lagos', startsAt: '2026-12-05' }
     });
-    assert.equal(missingIdentity.status, 400);
-    assert.deepEqual(missingIdentity.body.error.code, 'VALIDATION');
+    assert.equal(missingIdentity.status, 401);
+    assert.deepEqual(missingIdentity.body.error.code, 'UNAUTHENTICATED');
 
     const created = await request(baseUrl, '/api/events', {
       method: 'POST',
-      userId: 'organizer',
+      token: organizerToken,
       body: { title: 'Small Event', city: 'Lagos', startsAt: '2026-12-05' }
     });
     const tier = await request(baseUrl, `/api/events/${created.body.id}/tiers`, {
       method: 'POST',
-      userId: 'organizer',
+      token: organizerToken,
       body: { name: 'General', priceCents: 100, capacity: 1 }
     });
     await request(baseUrl, `/api/events/${created.body.id}/publish`, {
       method: 'POST',
-      userId: 'organizer'
+      token: organizerToken
     });
     const booked = await request(baseUrl, '/api/bookings', {
       method: 'POST',
-      userId: 'attendee',
+      token: attendeeToken,
       body: { eventId: created.body.id, tierId: tier.body.id, quantity: 1 }
     });
 
     const cancelled = await request(baseUrl, `/api/bookings/${booked.body.reference}/cancel`, {
       method: 'POST',
-      userId: 'attendee'
+      token: attendeeToken
     });
     assert.equal(cancelled.body.status, 'cancelled');
 
     const payCancelled = await request(baseUrl, `/api/bookings/${booked.body.reference}/pay`, {
       method: 'POST',
-      userId: 'attendee'
+      token: attendeeToken
     });
     assert.equal(payCancelled.status, 409);
     assert.equal(payCancelled.body.error.code, 'INVALID_TRANSITION');

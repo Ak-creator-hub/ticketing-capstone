@@ -11,7 +11,7 @@ function requireNonEmptyString(value, label) {
 
 function requireBookingOwner(booking, userId) {
   if (booking.userId !== userId) {
-    throw new DomainError('FORBIDDEN', 'Only the attendee who made this booking can change it.');
+    throw new DomainError('NOT_FOUND', 'Booking was not found.');
   }
 }
 
@@ -82,6 +82,20 @@ export function createBookingService(repository, paymentGateway) {
       }
       booking.status = 'paid';
       return repository.saveBooking(booking);
+    },
+
+    async getBooking(reference, userId) {
+      requireNonEmptyString(reference, 'Booking reference');
+      requireNonEmptyString(userId, 'User ID');
+      const booking = await repository.getBookingByReference(reference);
+      if (!booking) throw new DomainError('NOT_FOUND', `Booking "${reference}" was not found.`);
+      requireBookingOwner(booking, userId);
+      return booking;
+    },
+
+    async listBookings(userId) {
+      requireNonEmptyString(userId, 'User ID');
+      return repository.listBookingsByUser(userId);
     },
 
     async cancel(reference, userId) {

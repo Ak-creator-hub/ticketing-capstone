@@ -2,6 +2,10 @@ import { createApp } from './http/app.js';
 import { port } from './config.js';
 import { createSqliteRepository } from './repositories/sqlite.js';
 
+if (typeof process.env.JWT_SECRET !== 'string' || Buffer.byteLength(process.env.JWT_SECRET) < 32) {
+  throw new Error('Set JWT_SECRET to a secret of at least 32 bytes before starting the server.');
+}
+
 const app = createApp({ repository: createSqliteRepository() });
 app.listen(port, () => {
   console.log(`Event Ticketing server listening on port ${port}.`);

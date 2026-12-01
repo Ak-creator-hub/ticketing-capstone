@@ -9,6 +9,11 @@
   <body>
     <header class="site-header">
       <a class="brand" href="/index.html">Ticketing</a>
+      <nav class="site-nav" aria-label="Main navigation">
+        <a href="/tickets.html">My tickets</a>
+        <a href="/organizer.html">Organizer</a>
+        <a href="/login.html">Login / sign up</a>
+      </nav>
     </header>
     <main class="page-shell">
       <p><a class="back-link" href="/index.html">&larr; Back to all events</a></p>
@@ -19,15 +24,6 @@
         <p id="hold-countdown" class="countdown" aria-live="polite"></p>
         <p id="booking-summary"></p>
         <form id="payment-form" novalidate>
-          <div class="field">
-            <label for="card-name">Name on card</label>
-            <input id="card-name" name="cardName" autocomplete="cc-name" required>
-          </div>
-          <div class="field">
-            <label for="card-number">Card number</label>
-            <input id="card-number" name="cardNumber" inputmode="numeric" autocomplete="cc-number"
-                   placeholder="4242 4242 4242 4242" required>
-          </div>
           <div class="field checkbox-field">
             <input id="decline-card" name="decline" type="checkbox">
             <label for="decline-card">Simulate a declined card</label>

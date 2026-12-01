@@ -1,3 +1,5 @@
+import { DomainError } from '../domain/errors.js';
+
 function copy(value) {
   return value === undefined ? undefined : structuredClone(value);
 }
@@ -7,6 +9,8 @@ export function createMemoryRepository() {
   const tiers = new Map();
   const bookings = new Map();
   const bookingReferences = new Map();
+  const users = new Map();
+  const usersByEmail = new Map();
 
   return {
     async saveEvent(event) {
@@ -46,8 +50,26 @@ export function createMemoryRepository() {
       const id = bookingReferences.get(reference);
       return id === undefined ? undefined : copy(bookings.get(id));
     },
+    async listBookingsByUser(userId) {
+      return [...bookings.values()].filter((booking) => booking.userId === userId).map(copy);
+    },
     async hasBookingReference(reference) {
       return bookingReferences.has(reference);
+    },
+    async findUserByEmail(email) {
+      const id = usersByEmail.get(email);
+      return id === undefined ? undefined : copy(users.get(id));
+    },
+    async getUserById(id) {
+      return copy(users.get(id));
+    },
+    async createUser(user) {
+      if (usersByEmail.has(user.email)) {
+        throw new DomainError('EMAIL_TAKEN', 'An account with this email already exists.');
+      }
+      users.set(user.id, copy(user));
+      usersByEmail.set(user.email, user.id);
+      return copy(user);
     }
   };
 }

@@ -1,5 +1,6 @@
 import { el, formatPriceCents } from '../ui.js';
-import { getEvent, createBooking, pay } from '../api.js';
+import { getEvent, createBooking, getCurrentUser, pay } from '../api.js';
+import { clearSession, redirectToLogin } from '../session.js';
 
 const statusRoot = document.querySelector('#status');
 const detailsRoot = document.querySelector('#event-details');
@@ -13,7 +14,6 @@ const payButton = document.querySelector('#pay-button');
 const eventId = new URLSearchParams(window.location.search).get('id');
 let currentEvent;
 let currentBooking;
-let countdownTimer;
 
 function labelControl(id, text, control) {
   return el('div', { className: 'field' }, [
@@ -111,10 +111,27 @@ async function renderEvent() {
 
 async function handleBooking(event) {
   event.preventDefault();
+  let user;
+  try {
+    user = await getCurrentUser();
+  } catch (error) {
+    if (error.error?.code === 'UNAUTHENTICATED') {
+      clearSession();
+      redirectToLogin();
+      return;
+    }
+    statusRoot.textContent = error.error?.message ?? 'Could not verify your account.';
+    return;
+  }
+  if (user.role !== 'attendee') {
+    statusRoot.textContent = 'Only attendee accounts can book tickets.';
+    return;
+  }
+
   const tierId = document.querySelector('#tier').value;
   const quantity = Number(document.querySelector('#quantity').value);
-  const tier = currentEvent.tiers.find((item) => item.id === tierId);
-  const maximum = Math.min(10, tier.capacity - tier.sold);
+  const selectedTier = currentEvent.tiers.find((item) => item.id === tierId);
+  const maximum = Math.min(10, selectedTier.capacity - selectedTier.sold);
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > maximum) {
     statusRoot.textContent = `Quantity must be between 1 and ${maximum}.`;
     return;
@@ -132,31 +149,13 @@ async function handleBooking(event) {
   if (!currentBooking) return;
 
   statusRoot.textContent = '';
-  const tierName = tier.name;
   document.querySelector('#booking-summary').textContent =
-    `${quantity} x ${tierName} - ${formatPriceCents(currentBooking.totalCents)}`;
+    `${quantity} x ${selectedTier.name} - ${formatPriceCents(currentBooking.totalCents)}`;
   bookingSection.hidden = false;
   paymentError.textContent = '';
   paymentSuccess.textContent = '';
-  startCountdown(currentBooking.heldUntil);
+  countdownRoot.textContent = 'Booking reserved. Complete the mock payment to confirm.';
   bookingSection.scrollIntoView({ behavior: 'smooth' });
-}
-
-function startCountdown(heldUntil) {
-  clearInterval(countdownTimer);
-  function update() {
-    const remaining = Math.max(0, heldUntil - Date.now());
-    const minutes = Math.floor(remaining / 60000);
-    const seconds = Math.floor((remaining % 60000) / 1000);
-    countdownRoot.textContent = `Seats held for ${minutes}:${String(seconds).padStart(2, '0')}`;
-    if (remaining === 0) {
-      clearInterval(countdownTimer);
-      payButton.disabled = true;
-      paymentError.textContent = 'The seat hold has expired.';
-    }
-  }
-  update();
-  countdownTimer = setInterval(update, 1000);
 }
 
 paymentForm.addEventListener('submit', async (event) => {
@@ -174,7 +173,6 @@ paymentForm.addEventListener('submit', async (event) => {
   });
   if (!result) return;
 
-  clearInterval(countdownTimer);
   countdownRoot.textContent = 'Payment complete';
   paymentSuccess.textContent = `Booking confirmed. Reference: ${result.reference}`;
   payButton.disabled = true;

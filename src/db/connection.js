@@ -15,5 +15,10 @@ export function openDatabase(databasePath = process.env.DATABASE_PATH ?? default
   const database = new DatabaseSync(resolvedPath);
   database.exec('PRAGMA foreign_keys = ON');
   database.exec(schema);
+  const userColumns = new Set(database.prepare('PRAGMA table_info(users)').all().map((column) => column.name));
+  if (!userColumns.has('email')) database.exec('ALTER TABLE users ADD COLUMN email TEXT');
+  if (!userColumns.has('password_hash')) database.exec('ALTER TABLE users ADD COLUMN password_hash TEXT');
+  if (!userColumns.has('role')) database.exec('ALTER TABLE users ADD COLUMN role TEXT');
+  database.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique ON users(email) WHERE email IS NOT NULL');
   return database;
 }
