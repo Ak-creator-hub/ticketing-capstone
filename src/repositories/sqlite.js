@@ -1,4 +1,5 @@
 import { openDatabase } from '../db/connection.js';
+import { DomainError } from '../domain/errors.js';
 
 function eventFromRow(row) {
   return row === undefined ? undefined : {
@@ -98,6 +99,28 @@ export function createSqliteRepository(databasePath) {
     FROM bookings WHERE reference = ?
   `);
   const hasBookingReference = database.prepare('SELECT 1 FROM bookings WHERE reference = ?');
+  const listBookingsByUser = database.prepare(`
+    SELECT id, reference, user_id, event_id, tier_id, quantity, total_cents, status
+    FROM bookings WHERE user_id = ? ORDER BY rowid DESC
+  `);
+  const findUserByEmail = database.prepare(`
+    SELECT id, email, password_hash, role FROM users WHERE email = ?
+  `);
+  const getUserById = database.prepare(`
+    SELECT id, email, password_hash, role FROM users WHERE id = ?
+  `);
+  const createUser = database.prepare(`
+    INSERT INTO users (id, email, password_hash, role) VALUES (?, ?, ?, ?)
+  `);
+
+  function userFromRow(row) {
+    return row === undefined ? undefined : {
+      id: row.id,
+      email: row.email,
+      passwordHash: row.password_hash,
+      role: row.role
+    };
+  }
 
   return {
     async saveEvent(event) {
@@ -149,8 +172,28 @@ export function createSqliteRepository(databasePath) {
     async getBookingByReference(reference) {
       return bookingFromRow(getBookingByReference.get(reference));
     },
+    async listBookingsByUser(userId) {
+      return listBookingsByUser.all(userId).map(bookingFromRow);
+    },
     async hasBookingReference(reference) {
       return hasBookingReference.get(reference) !== undefined;
+    },
+    async findUserByEmail(email) {
+      return userFromRow(findUserByEmail.get(email));
+    },
+    async getUserById(id) {
+      return userFromRow(getUserById.get(id));
+    },
+    async createUser(user) {
+      try {
+        createUser.run(user.id, user.email, user.passwordHash, user.role);
+      } catch (error) {
+        if (error.code === 'ERR_SQLITE_CONSTRAINT_UNIQUE') {
+          throw new DomainError('EMAIL_TAKEN', 'An account with this email already exists.');
+        }
+        throw error;
+      }
+      return structuredClone(user);
     },
     close() {
       database.close();

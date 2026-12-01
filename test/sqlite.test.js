@@ -6,6 +6,31 @@ import { describe, it } from 'node:test';
 import { createSqliteRepository } from '../src/repositories/sqlite.js';
 
 describe('SQLite repository', () => {
+  it('stores authentication accounts separately from passwords and reloads them', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'ticketing-auth-'));
+    const databasePath = path.join(directory, 'ticketing.db');
+
+    let repository;
+    try {
+      repository = createSqliteRepository(databasePath);
+      const user = {
+        id: 'auth-user',
+        email: 'person@example.test',
+        passwordHash: 'scrypt$salt$derived-key',
+        role: 'attendee'
+      };
+      await repository.createUser(user);
+      assert.deepEqual(await repository.findUserByEmail(user.email), user);
+      repository.close();
+      repository = null;
+      repository = createSqliteRepository(databasePath);
+      assert.deepEqual(await repository.getUserById(user.id), user);
+    } finally {
+      if (repository) repository.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it('keeps events, tiers, and bookings after the database connection is reopened', async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'ticketing-sqlite-'));
     const databasePath = path.join(directory, 'ticketing.db');

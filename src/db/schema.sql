@@ -1,5 +1,8 @@
 CREATE TABLE IF NOT EXISTS users (
-  id TEXT PRIMARY KEY CHECK (length(trim(id)) > 0)
+  id TEXT PRIMARY KEY CHECK (length(trim(id)) > 0),
+  email TEXT,
+  password_hash TEXT,
+  role TEXT CHECK (role IN ('attendee', 'organizer', 'staff'))
 );
 
 CREATE TABLE IF NOT EXISTS events (

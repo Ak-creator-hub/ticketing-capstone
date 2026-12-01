@@ -5,7 +5,10 @@ import { DomainError } from '../domain/errors.js';
 import { createMemoryRepository } from '../repositories/memory.js';
 import { createBookingService } from '../services/bookingService.js';
 import { createEventService } from '../services/eventService.js';
+import { createAuthService } from '../services/authService.js';
 import { charge } from '../lib/mockPaymentGateway.js';
+import { requireRole, requireUser } from './guards.js';
+import { registerAuthRoutes } from '../routes/auth.js';
 import { Router } from './router.js';
 
 const MAX_JSON_BYTES = 1_048_576;
@@ -43,6 +46,8 @@ function errorDetails(error) {
     const statusByCode = {
       NOT_FOUND: 404,
       FORBIDDEN: 403,
+      UNAUTHENTICATED: 401,
+      EMAIL_TAKEN: 409,
       PAYMENT_DECLINED: 402,
       INVALID_TRANSITION: 409,
       INVALID_STATE: 409,
@@ -58,26 +63,25 @@ function jsonResponse(status, body) {
   return { httpStatus: status, body };
 }
 
-function userIdFrom(request) {
-  const userId = request.headers['x-user-id'];
-  if (typeof userId !== 'string' || userId.trim() === '') {
-    throw new DomainError('VALIDATION', 'x-user-id header is required.');
-  }
-  return userId.trim();
-}
-
 function registerApiRoutes(router, repository, paymentGateway) {
   const eventService = createEventService(repository);
   const bookingService = createBookingService(repository, paymentGateway);
+  registerAuthRoutes(router, createAuthService(repository));
 
   router.add('POST', '/api/events', async ({ request, body }) =>
-    jsonResponse(201, await eventService.createEvent(userIdFrom(request), body))
+    jsonResponse(201, await eventService.createEvent(requireRole(requireUser(request), 'organizer').id, body))
   );
   router.add('POST', '/api/events/:id/tiers', async ({ request, params, body }) =>
-    jsonResponse(201, await eventService.addTier(userIdFrom(request), params.id, body))
+    jsonResponse(201, await eventService.addTier(requireRole(requireUser(request), 'organizer').id, params.id, body))
   );
   router.add('POST', '/api/events/:id/publish', async ({ request, params }) =>
-    jsonResponse(200, await eventService.publishEvent(userIdFrom(request), params.id))
+    jsonResponse(200, await eventService.publishEvent(requireRole(requireUser(request), 'organizer').id, params.id))
+  );
+  router.add('GET', '/api/organizer/events', async ({ request }) =>
+    jsonResponse(200, { events: await eventService.listOrganizerEvents(requireRole(requireUser(request), 'organizer').id) })
+  );
+  router.add('GET', '/api/events/:id', async ({ params }) =>
+    jsonResponse(200, await eventService.getPublicEvent(params.id))
   );
   router.add('GET', '/api/events', async ({ url }) => {
     const criteria = Object.fromEntries(url.searchParams.entries());
@@ -85,17 +89,33 @@ function registerApiRoutes(router, repository, paymentGateway) {
     return jsonResponse(200, { events: await eventService.search({ ...filters, sortBy }) });
   });
   router.add('POST', '/api/bookings', async ({ request, body }) =>
-    jsonResponse(201, await bookingService.createBooking(userIdFrom(request), body))
+    jsonResponse(201, await bookingService.createBooking(requireRole(requireUser(request), 'attendee').id, body))
+  );
+  router.add('GET', '/api/bookings', async ({ request }) =>
+    jsonResponse(200, { bookings: await bookingService.listBookings(requireRole(requireUser(request), 'attendee').id) })
+  );
+  router.add('GET', '/api/bookings/:reference', async ({ request, params }) =>
+    jsonResponse(200, await bookingService.getBooking(
+      params.reference,
+      requireRole(requireUser(request), 'attendee').id
+    ))
   );
   router.add('POST', '/api/bookings/:reference/pay', async ({ request, params, body }) => {
     if (body !== undefined && (body === null || typeof body !== 'object' || Array.isArray(body))) {
       throw new DomainError('VALIDATION', 'Payment request must be an object.');
     }
     const shouldDecline = body === undefined || body.decline === undefined ? false : body.decline;
-    return jsonResponse(200, await bookingService.pay(params.reference, userIdFrom(request), shouldDecline));
+    return jsonResponse(200, await bookingService.pay(
+      params.reference,
+      requireRole(requireUser(request), 'attendee').id,
+      shouldDecline
+    ));
   });
   router.add('POST', '/api/bookings/:reference/cancel', async ({ request, params }) =>
-    jsonResponse(200, await bookingService.cancel(params.reference, userIdFrom(request)))
+    jsonResponse(200, await bookingService.cancel(
+      params.reference,
+      requireRole(requireUser(request), 'attendee').id
+    ))
   );
 }
 

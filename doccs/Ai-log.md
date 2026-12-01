@@ -208,3 +208,30 @@ folder is named `doccs/`, while the prompt and README references use
 The implementation is kept in `public/` and the existing `doccs/` AI log is
 updated directly. Any remaining browser behavior should be verified with the
 running server and a browser.
+
+## Build 7: Login, roles and a connected app
+
+### Entry 1: Build 7 prompt
+
+**What I asked:**
+I asked for password hashing, signed expiring HS256 bearer tokens, signup and
+login, role and ownership guards, persistent users, and attendee and
+organizer pages connected to the API.
+
+**What came back:**
+The API now authenticates users through SQLite-backed accounts and the
+frontend uses bearer-token requests instead of mock data. Tests cover signup,
+login, invalid and expired tokens, rejected algorithms, role checks and
+booking privacy.
+
+**What was wrong:**
+The prior Build 6 checkout countdown described a mock-only expiry. The real
+Build 4 booking API does not expire or release unpaid bookings; that behavior
+belongs to Build 8. Showing the old countdown against the real API would have
+promised a seat release that the server does not perform.
+
+**What I changed:**
+Checkout now reports that the booking is reserved and asks the attendee to
+complete mock payment, without showing a misleading expiry timer. I replaced
+the mock API data with server requests and documented the required
+`JWT_SECRET` environment variable in the API examples.

@@ -146,6 +146,37 @@ export function createEventService(repository) {
         });
       }
       return searchDomainEvents(summaries, parsedCriteria, criteria.sortBy ?? 'date');
+    },
+
+    async getPublicEvent(eventId) {
+      const event = await repository.getEvent(eventId);
+      if (!event || event.status !== 'published') {
+        throw new DomainError('NOT_FOUND', `Event "${eventId}" was not found.`);
+      }
+      return {
+        id: event.id,
+        title: event.title,
+        city: event.city,
+        venue: event.venue,
+        startsAt: event.startsAt,
+        status: event.status,
+        tiers: await repository.listTiersForEvent(eventId)
+      };
+    },
+
+    async listOrganizerEvents(userId) {
+      requireNonEmptyString(userId, 'User ID');
+      const events = await repository.listEvents();
+      const ownedEvents = [];
+      for (const event of events) {
+        if (event.organizerId === userId) {
+          ownedEvents.push({
+            ...event,
+            tiers: await repository.listTiersForEvent(event.id)
+          });
+        }
+      }
+      return ownedEvents;
     }
   };
 }
