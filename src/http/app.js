@@ -6,7 +6,11 @@ import { createMemoryRepository } from '../repositories/memory.js';
 import { createBookingService } from '../services/bookingService.js';
 import { createEventService } from '../services/eventService.js';
 import { createAuthService } from '../services/authService.js';
-import { charge } from '../lib/mockPaymentGateway.js';
+import { charge, refund } from '../lib/mockPaymentGateway.js';
+import { systemClock } from '../lib/clock.js';
+import { createSeatService } from '../services/seatService.js';
+import { createWaitlistService } from '../services/waitlistService.js';
+import { createMaintenanceJob } from '../jobs/maintenance.js';
 import { requireRole, requireUser } from './guards.js';
 import { registerAuthRoutes } from '../routes/auth.js';
 import { Router } from './router.js';
@@ -51,7 +55,13 @@ function errorDetails(error) {
       PAYMENT_DECLINED: 402,
       INVALID_TRANSITION: 409,
       INVALID_STATE: 409,
-      SOLD_OUT: 409
+      SOLD_OUT: 409,
+      NOT_SOLD_OUT: 409,
+      ALREADY_ON_WAITLIST: 409,
+      OFFER_EXPIRED: 409,
+      BOOKING_EXPIRED: 409,
+      EVENT_STARTED: 409,
+      REFUND_FAILED: 502
     };
     const status = statusByCode[error.code] ?? 400;
     return { status, code: error.code, message: error.message };
@@ -63,9 +73,12 @@ function jsonResponse(status, body) {
   return { httpStatus: status, body };
 }
 
-function registerApiRoutes(router, repository, paymentGateway) {
+function registerApiRoutes(router, repository, paymentGateway, clock) {
   const eventService = createEventService(repository);
-  const bookingService = createBookingService(repository, paymentGateway);
+  const waitlistService = createWaitlistService(repository, { clock });
+  const seatService = createSeatService(repository, waitlistService, { clock });
+  const bookingService = createBookingService(repository, paymentGateway, { clock, seatService });
+  const maintenanceJob = createMaintenanceJob(repository, { clock, seatService, waitlistService });
   registerAuthRoutes(router, createAuthService(repository));
 
   router.add('POST', '/api/events', async ({ request, body }) =>
@@ -117,6 +130,19 @@ function registerApiRoutes(router, repository, paymentGateway) {
       requireRole(requireUser(request), 'attendee').id
     ))
   );
+  router.add('POST', '/api/waitlist', async ({ request, body }) =>
+    jsonResponse(201, await waitlistService.join(requireRole(requireUser(request), 'attendee').id, body))
+  );
+  router.add('GET', '/api/waitlist/offers', async ({ request }) =>
+    jsonResponse(200, { offers: await waitlistService.listOffers(requireRole(requireUser(request), 'attendee').id) })
+  );
+  router.add('POST', '/api/waitlist/:offerId/accept', async ({ request, params }) =>
+    jsonResponse(201, await waitlistService.accept(
+      requireRole(requireUser(request), 'attendee').id,
+      params.offerId
+    ))
+  );
+  return maintenanceJob;
 }
 
 async function readJsonBody(request) {
@@ -192,15 +218,16 @@ export function createApp({
   publicDir = path.resolve('public'),
   router = new Router(),
   repository = createMemoryRepository(),
-  paymentGateway = { charge }
+  paymentGateway = { charge, refund },
+  clock = systemClock
 } = {}) {
-  registerApiRoutes(router, repository, paymentGateway);
+  const maintenanceJob = registerApiRoutes(router, repository, paymentGateway, clock);
 
   if (!router.match('GET', '/health')) {
     router.add('GET', '/health', () => ({ status: 'ok' }));
   }
 
-  return createServer(async (request, response) => {
+  const server = createServer(async (request, response) => {
     try {
       const url = new URL(request.url, 'http://localhost');
       const body = await readJsonBody(request);
@@ -232,4 +259,6 @@ export function createApp({
       sendError(response, details.status, details.code, details.message);
     }
   });
+  server.runMaintenance = () => maintenanceJob.run();
+  return server;
 }

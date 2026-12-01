@@ -235,3 +235,37 @@ Checkout now reports that the booking is reserved and asks the attendee to
 complete mock payment, without showing a misleading expiry timer. I replaced
 the mock API data with server requests and documented the required
 `JWT_SECRET` environment variable in the API examples.
+
+## Build 8: Refunds, waitlists and expiring holds
+
+### Entry 1: Build 8 prompt
+
+**What I asked:**
+I asked for a controllable clock, the refund policy and paid-booking
+cancellation, timed FIFO waitlist offers, unpaid-hold expiry, API routes,
+frontend changes and tests.
+
+**What came back:**
+The API now calculates whole-cent refunds at the 7-day and 2-day boundaries,
+claims paid refunds atomically, releases seats in the same transaction as the
+booking status change, and holds released seats for timed waitlist offers.
+The maintenance job expires unpaid bookings and offers and runs every 30
+seconds in the server. The attendee pages show refund previews, hold and
+offer countdowns, and waitlist actions.
+
+**What I checked:**
+- `npm test`: 50 tests passed.
+- Refund boundary tests cover exactly 7 days, 6 days 23 hours, exactly 2 days,
+  and 1 day 23 hours.
+- SQLite-backed tests cover concurrent repeat cancellation, FIFO offers,
+  offer expiry and pass-on, held seats, and unpaid hold expiry.
+- An API test exercises waitlist join, refund cancellation, listing an offer
+  and accepting it.
+
+**What remains unspecified:**
+The Build 8 prompt does not set hold or offer durations; both are 10 minutes.
+Waitlist quantity is also unspecified; it defaults to one, and the sold-out
+tier button requests one ticket.
+
+The debugging-exercise file mentioned in the Build 8 handout was not present
+in the supplied repository, so no exercise write-up was added.

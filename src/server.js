@@ -7,6 +7,13 @@ if (typeof process.env.JWT_SECRET !== 'string' || Buffer.byteLength(process.env.
 }
 
 const app = createApp({ repository: createSqliteRepository() });
+const maintenanceTimer = setInterval(() => {
+  app.runMaintenance().catch((error) => {
+    console.error('Maintenance job failed:', error);
+  });
+}, 30 * 1000);
+maintenanceTimer.unref();
+app.on('close', () => clearInterval(maintenanceTimer));
 app.listen(port, () => {
   console.log(`Event Ticketing server listening on port ${port}.`);
 });

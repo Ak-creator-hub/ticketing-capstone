@@ -80,6 +80,11 @@ curl -X POST http://localhost:3000/api/bookings/BOOKING_REFERENCE/pay \
 To simulate a declined payment, set `"decline":true`; the booking stays pending
 and can be retried.
 
+Pending bookings hold their seats for 10 minutes. The response includes
+`holdExpiresAt` as a Unix timestamp in milliseconds. After that deadline,
+payment is rejected with `BOOKING_EXPIRED` and the maintenance job releases
+the seats.
+
 ## View and cancel attendee bookings
 
 `GET /api/bookings` returns only the authenticated attendee's bookings.
@@ -95,6 +100,39 @@ curl http://localhost:3000/api/bookings \
 curl -X POST http://localhost:3000/api/bookings/BOOKING_REFERENCE/cancel \
   -H "Authorization: Bearer ATTENDEE_TOKEN"
 ```
+
+For a paid booking, the response includes `refundCents`. Refunds are 100% at
+least 7 days before the event, 50% from 2 days up to (but not including) 7
+days, and 0% under 2 days. Cancellation releases the seats once.
+
+## Waitlist
+
+Join a sold-out tier as an attendee. `quantity` is optional and defaults to
+one ticket:
+
+```sh
+curl -X POST http://localhost:3000/api/waitlist \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer ATTENDEE_TOKEN" \
+  -d '{"eventId":"EVENT_ID","tierId":"TIER_ID","quantity":1}'
+```
+
+An offer reserves the seats for 10 minutes. List your active offers and accept
+one before its `offerExpiresAt` timestamp:
+
+```sh
+curl http://localhost:3000/api/waitlist/offers \
+  -H "Authorization: Bearer ATTENDEE_TOKEN"
+```
+
+```sh
+curl -X POST http://localhost:3000/api/waitlist/OFFER_ID/accept \
+  -H "Authorization: Bearer ATTENDEE_TOKEN"
+```
+
+Accepting an offer creates a pending booking with its own 10-minute payment
+hold. If the offer expires, the seats are offered to the next attendee in
+queue order.
 
 ## Organizer events
 

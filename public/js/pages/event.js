@@ -1,5 +1,5 @@
 import { el, formatPriceCents } from '../ui.js';
-import { getEvent, createBooking, getCurrentUser, pay } from '../api.js';
+import { getEvent, createBooking, getCurrentUser, joinWaitlist, pay } from '../api.js';
 import { clearSession, redirectToLogin } from '../session.js';
 
 const statusRoot = document.querySelector('#status');
@@ -14,6 +14,7 @@ const payButton = document.querySelector('#pay-button');
 const eventId = new URLSearchParams(window.location.search).get('id');
 let currentEvent;
 let currentBooking;
+let countdownTimer;
 
 function labelControl(id, text, control) {
   return el('div', { className: 'field' }, [
@@ -50,8 +51,7 @@ async function renderEvent() {
   for (const tier of currentEvent.tiers) {
     const seatsLeft = tier.capacity - tier.sold;
     tierSelect.append(el('option', {
-      value: tier.id,
-      disabled: seatsLeft <= 0
+      value: tier.id
     }, [`${tier.name} - ${formatPriceCents(tier.priceCents)}${seatsLeft <= 0 ? ' - Sold out' : ` - ${seatsLeft} left`}`]));
   }
 
@@ -67,7 +67,7 @@ async function renderEvent() {
   function updateQuantityLimit() {
     const tier = currentEvent.tiers.find((item) => item.id === tierSelect.value);
     const seatsLeft = tier ? tier.capacity - tier.sold : 0;
-    const maximum = Math.min(10, seatsLeft);
+    const maximum = seatsLeft <= 0 ? 10 : Math.min(10, seatsLeft);
     quantityInput.max = String(maximum);
     if (Number(quantityInput.value) > maximum) quantityInput.value = String(maximum);
   }
@@ -84,13 +84,13 @@ async function renderEvent() {
       el('button', {
         type: 'button',
         className: 'secondary-button',
-        disabled: seatsLeft <= 0,
         onClick: () => {
+          if (seatsLeft <= 0) return addToWaitlist(tier);
           tierSelect.value = tier.id;
           updateQuantityLimit();
           document.querySelector('#booking-form').scrollIntoView({ behavior: 'smooth' });
         }
-      }, [seatsLeft <= 0 ? 'Sold out' : `Choose ${tier.name}`])
+      }, [seatsLeft <= 0 ? 'Join waitlist' : `Choose ${tier.name}`])
     ]);
   });
 
@@ -107,6 +107,26 @@ async function renderEvent() {
     el('section', { className: 'tier-grid', 'aria-label': 'Ticket tiers' }, tierCards),
     bookingForm
   );
+}
+
+async function addToWaitlist(tier) {
+  statusRoot.textContent = 'Joining the waitlist...';
+  try {
+    const user = await getCurrentUser();
+    if (user.role !== 'attendee') {
+      statusRoot.textContent = 'Only attendee accounts can join the waitlist.';
+      return;
+    }
+    await joinWaitlist({ eventId: currentEvent.id, tierId: tier.id, quantity: 1 });
+    statusRoot.textContent = `You joined the waitlist for ${tier.name}.`;
+  } catch (error) {
+    if (error.error?.code === 'UNAUTHENTICATED') {
+      clearSession();
+      redirectToLogin();
+      return;
+    }
+    statusRoot.textContent = error.error?.message ?? 'Could not join the waitlist.';
+  }
 }
 
 async function handleBooking(event) {
@@ -149,13 +169,31 @@ async function handleBooking(event) {
   if (!currentBooking) return;
 
   statusRoot.textContent = '';
+  payButton.disabled = false;
   document.querySelector('#booking-summary').textContent =
     `${quantity} x ${selectedTier.name} - ${formatPriceCents(currentBooking.totalCents)}`;
   bookingSection.hidden = false;
   paymentError.textContent = '';
   paymentSuccess.textContent = '';
   countdownRoot.textContent = 'Booking reserved. Complete the mock payment to confirm.';
+  clearInterval(countdownTimer);
+  updateHoldCountdown();
+  countdownTimer = setInterval(updateHoldCountdown, 1000);
   bookingSection.scrollIntoView({ behavior: 'smooth' });
+}
+
+function updateHoldCountdown() {
+  if (!currentBooking?.holdExpiresAt) return;
+  const remaining = currentBooking.holdExpiresAt - Date.now();
+  if (remaining <= 0) {
+    countdownRoot.textContent = 'The seat hold has expired. Please reserve tickets again.';
+    payButton.disabled = true;
+    clearInterval(countdownTimer);
+    return;
+  }
+  const seconds = Math.ceil(remaining / 1000);
+  const minutes = Math.floor(seconds / 60);
+  countdownRoot.textContent = `Seats held for ${minutes}:${String(seconds % 60).padStart(2, '0')}.`;
 }
 
 paymentForm.addEventListener('submit', async (event) => {
@@ -173,6 +211,7 @@ paymentForm.addEventListener('submit', async (event) => {
   });
   if (!result) return;
 
+  clearInterval(countdownTimer);
   countdownRoot.textContent = 'Payment complete';
   paymentSuccess.textContent = `Booking confirmed. Reference: ${result.reference}`;
   payButton.disabled = true;
