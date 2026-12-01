@@ -37,9 +37,6 @@ export function createBookingService(repository, paymentGateway) {
       if (!tier || tier.eventId !== eventId) {
         throw new DomainError('NOT_FOUND', `Ticket tier "${tierId}" was not found.`);
       }
-      if (tier.capacity - tier.sold < details.quantity) {
-        throw new DomainError('SOLD_OUT', `Only ${tier.capacity - tier.sold} ticket(s) remain.`);
-      }
       const totalCents = tier.priceCents * details.quantity;
       if (!Number.isSafeInteger(totalCents)) {
         throw new DomainError('VALIDATION', 'Booking total must fit in a safe whole number of cents.');
@@ -60,8 +57,10 @@ export function createBookingService(repository, paymentGateway) {
         totalCents,
         status: 'pending'
       };
-      tier.sold += details.quantity;
-      await repository.saveTier(tier);
+      const reserved = await repository.reserveTierSeats(tier.id, details.quantity);
+      if (!reserved) {
+        throw new DomainError('SOLD_OUT', 'The requested tickets are no longer available.');
+      }
       return repository.saveBooking(booking);
     },
 
