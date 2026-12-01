@@ -121,3 +121,90 @@ POST /api/events first returned "Route not found". It was fixed by Ai agent, mul
 The curl examples use placeholders (EVENT_ID, TIER_ID, BOOKING_REFERENCE)
 that must be replaced with real values from earlier responses. Data is held
 in memory, so restarting the server erases it.
+
+
+
+
+
+
+## Build 5: SQLite and the overselling fix
+
+### Entry 1: Prompt 1 (SQLite and reproducing the problem)
+
+**What I asked:**
+Prompt 1 from docs/build-5.md: move storage to SQLite with constraints, a
+seed script and an oversell demo, without fixing overselling yet.
+
+**What came back:**
+src/db/schema.sql and connection.js, src/repositories/sqlite.js, seed.js
+and oversell-demo.js, with "seed" and "oversell" scripts in package.json.
+
+**What was wrong:**
+The demo showed 50 of 50 bookings succeeding for 1 seat, while the counter
+said 1/1. This was the intended bug: each request read the tier, checked
+for room in JavaScript and then saved, so all 50 passed the check before
+any of them saved.
+
+**What I changed:**
+Nothing yet. Prompt 2 fixes it.
+
+### Entry 2: Prompt 2 (the fix)
+
+**What I asked:**
+Prompt 2 from docs/build-5.md: reserve seats with one atomic UPDATE, use
+the changed-rows count to decide SOLD_OUT, add test/oversell.test.js, and
+explain why a lock variable and checking twice do not work.
+
+**What came back:**
+An atomic UPDATE ticket_tiers SET sold = sold + ? ... WHERE sold + ? <=
+capacity with a changed-rows check, and test/oversell.test.js.
+
+**Result:**
+Before the fix: 50 of 50 bookings succeeded. After the fix: 1 of 50
+succeeded, 1 seat reserved, counter 1/1. npm test: 37 passed, 0 failed.
+
+**What I checked:**
+- The oversell test passes: exactly one of 50 simultaneous requests gets
+  the last seat.
+- A test confirms events, tiers and bookings survive after the database
+  connection is reopened, so data survives a restart.
+- All earlier tests (Builds 2 to 4) still pass.
+- I added a .gitignore with data/ so the database file is not committed.
+
+**What was wrong:**
+The AI changed bookingService.js, which the prompt did not list. I read the
+diff: it removed the JavaScript capacity check (tier.capacity - tier.sold <
+quantity). That check was the read-then-check pattern that caused the
+overselling, so keeping it would have been "checking twice". The seat check
+now happens only in the atomic UPDATE.
+
+**What I changed:**
+Nothing myself. I reviewed and kept the AI's change to bookingService.js.
+
+**What I learned:**
+The check and the change must happen together in one atomic database
+statement. A JavaScript check followed by a save leaves a gap that other
+requests can use, and a lock variable does not protect a shared database.
+
+## Build 6: Frontend on mock data
+
+### Entry 1: Build 6 prompt
+
+**What I asked:**
+I gave the AI the Build 6 prompt and the repository's actual Build 6
+document, user stories, API examples and README. It was asked to build the
+plain HTML, CSS and JavaScript website using mock data.
+
+**What came back:**
+The `public/` browse page, event page, DOM helper, mock API and mock data,
+responsive CSS, and booking/payment interactions.
+
+**What was wrong:**
+No implementation existed before this entry. The repository documentation
+folder is named `doccs/`, while the prompt and README references use
+`docs/`.
+
+**What I changed:**
+The implementation is kept in `public/` and the existing `doccs/` AI log is
+updated directly. Any remaining browser behavior should be verified with the
+running server and a browser.

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ticketing - Event Details</title>
+    <link rel="stylesheet" href="/css/styles.css">
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/index.html">Ticketing</a>
+    </header>
+    <main class="page-shell">
+      <p><a class="back-link" href="/index.html">&larr; Back to all events</a></p>
+      <p id="status" class="status" role="status"></p>
+      <article id="event-details"></article>
+      <section id="booking-section" class="panel" hidden>
+        <h2>Checkout</h2>
+        <p id="hold-countdown" class="countdown" aria-live="polite"></p>
+        <p id="booking-summary"></p>
+        <form id="payment-form" novalidate>
+          <div class="field">
+            <label for="card-name">Name on card</label>
+            <input id="card-name" name="cardName" autocomplete="cc-name" required>
+          </div>
+          <div class="field">
+            <label for="card-number">Card number</label>
+            <input id="card-number" name="cardNumber" inputmode="numeric" autocomplete="cc-number"
+                   placeholder="4242 4242 4242 4242" required>
+          </div>
+          <div class="field checkbox-field">
+            <input id="decline-card" name="decline" type="checkbox">
+            <label for="decline-card">Simulate a declined card</label>
+          </div>
+          <p id="payment-error" class="error" role="alert"></p>
+          <button id="pay-button" type="submit" class="primary-button">Pay now</button>
+        </form>
+        <p id="payment-success" class="success" role="status"></p>
+      </section>
+    </main>
+    <script type="module" src="/js/pages/event.js"></script>
+  </body>
+</html>
