@@ -23,6 +23,14 @@ export function createMemoryRepository() {
       tiers.set(tier.id, copy(tier));
       return copy(tier);
     },
+    async reserveTierSeats(id, quantity) {
+      const tier = tiers.get(id);
+      if (!tier || tier.sold + quantity > tier.capacity) {
+        return false;
+      }
+      tier.sold += quantity;
+      return true;
+    },
     async getTier(id) {
       return copy(tiers.get(id));
     },
