@@ -30,5 +30,6 @@ export function openDatabase(databasePath = process.env.DATABASE_PATH ?? default
   if (!bookingColumns.has('refund_claimed')) {
     database.exec('ALTER TABLE bookings ADD COLUMN refund_claimed INTEGER NOT NULL DEFAULT 0');
   }
+  if (!bookingColumns.has('checked_in_at')) database.exec('ALTER TABLE bookings ADD COLUMN checked_in_at INTEGER');
   return database;
 }

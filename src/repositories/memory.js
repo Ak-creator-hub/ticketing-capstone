@@ -90,6 +90,14 @@ export function createMemoryRepository() {
       const id = bookingReferences.get(reference);
       return id === undefined ? undefined : copy(bookings.get(id));
     },
+    async checkInBooking(reference, eventId, checkedInAt) {
+      const id = bookingReferences.get(reference);
+      const booking = id === undefined ? undefined : bookings.get(id);
+      if (!booking || booking.eventId !== eventId || booking.status !== 'paid') return false;
+      booking.status = 'checked_in';
+      booking.checkedInAt = checkedInAt;
+      return true;
+    },
     async listBookingsByUser(userId) {
       return [...bookings.values()].filter((booking) => booking.userId === userId).map(copy);
     },

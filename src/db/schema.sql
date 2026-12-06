@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS bookings (
   expired_at INTEGER,
   refund_cents INTEGER CHECK (refund_cents IS NULL OR refund_cents >= 0),
   refund_claimed INTEGER NOT NULL DEFAULT 0 CHECK (refund_claimed IN (0, 1)),
+  checked_in_at INTEGER,
   FOREIGN KEY (tier_id, event_id) REFERENCES ticket_tiers(id, event_id)
 );
 
