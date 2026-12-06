@@ -45,6 +45,14 @@ async function loadTickets() {
         el('p', {}, [`${booking.quantity} ticket(s) - ${formatPriceCents(booking.totalCents)}`]),
         el('p', {}, [`Status: ${booking.status}`])
       ]);
+      if (booking.status === 'paid' && booking.ticketToken) {
+        card.append(
+          el('p', { className: 'error' }, [
+            'QR image is unavailable until public/js/qr.js is added. Use this signed code at staff check-in:'
+          ]),
+          el('pre', { className: 'ticket-code' }, [booking.ticketToken])
+        );
+      }
       if (booking.status === 'paid' && booking.canCancel === false) {
         card.append(el('p', {}, ['Cancellation is unavailable after the event has started.']));
       }

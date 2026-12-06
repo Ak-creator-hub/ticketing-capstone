@@ -3,6 +3,7 @@ import { newId, newReference } from '../domain/ids.js';
 import { assertTransition } from '../domain/bookingStateMachine.js';
 import { calculateRefund } from '../domain/refundPolicy.js';
 import { systemClock } from '../lib/clock.js';
+import { signTicketToken } from '../lib/ticketToken.js';
 import { BOOKING_HOLD_MS, createSeatService } from './seatService.js';
 import { createWaitlistService } from './waitlistService.js';
 
@@ -22,7 +23,8 @@ function requireBookingOwner(booking, userId) {
 export function createBookingService(repository, paymentGateway, {
   clock = systemClock,
   seatService = createSeatService(repository, createWaitlistService(repository, { clock }), { clock }),
-  holdDurationMs = BOOKING_HOLD_MS
+  holdDurationMs = BOOKING_HOLD_MS,
+  ticketTokenSecret = process.env.TICKET_TOKEN_SECRET
 } = {}) {
   return {
     async createBooking(userId, details) {
@@ -116,6 +118,9 @@ export function createBookingService(repository, paymentGateway, {
       const bookings = await repository.listBookingsByUser(userId);
       const withRefundPreviews = [];
       for (const booking of bookings) {
+        const ticketToken = booking.status === 'paid'
+          ? signTicketToken(booking.reference, { secret: ticketTokenSecret, now: clock.now() })
+          : undefined;
         if (booking.status !== 'paid') {
           withRefundPreviews.push({ ...booking, refundPreviewCents: 0 });
           continue;
@@ -124,6 +129,7 @@ export function createBookingService(repository, paymentGateway, {
         try {
           withRefundPreviews.push({
             ...booking,
+            ticketToken,
             refundPreviewCents: calculateRefund({
               amountCents: booking.totalCents,
               startsAt: event.startsAt,
@@ -132,7 +138,12 @@ export function createBookingService(repository, paymentGateway, {
           });
         } catch (error) {
           if (error.code !== 'EVENT_STARTED') throw error;
-          withRefundPreviews.push({ ...booking, refundPreviewCents: 0, canCancel: false });
+          withRefundPreviews.push({
+            ...booking,
+            ticketToken,
+            refundPreviewCents: 0,
+            canCancel: false
+          });
         }
       }
       return withRefundPreviews;

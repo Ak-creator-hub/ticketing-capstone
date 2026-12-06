@@ -85,6 +85,10 @@ export function acceptWaitlistOffer(offerId) {
   return request(`/api/waitlist/${encodeURIComponent(offerId)}/accept`, { method: 'POST' });
 }
 
+export function checkInTicket(code, eventId) {
+  return request('/api/checkin', { method: 'POST', body: { code, eventId } });
+}
+
 export function listOrganizerEvents() {
   return request('/api/organizer/events');
 }

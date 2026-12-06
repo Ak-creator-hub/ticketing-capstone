@@ -38,7 +38,8 @@ function bookingFromRow(row) {
     holdExpiresAt: row.hold_expires_at,
     expiredAt: row.expired_at,
     refundCents: row.refund_cents,
-    refundClaimed: Boolean(row.refund_claimed)
+    refundClaimed: Boolean(row.refund_claimed),
+    checkedInAt: row.checked_in_at
   };
 }
 
@@ -104,8 +105,8 @@ export function createSqliteRepository(databasePath) {
   `);
   const saveBooking = database.prepare(`
     INSERT INTO bookings
-      (id, reference, user_id, event_id, tier_id, quantity, total_cents, status, created_at, hold_expires_at, expired_at, refund_cents, refund_claimed)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (id, reference, user_id, event_id, tier_id, quantity, total_cents, status, created_at, hold_expires_at, expired_at, refund_cents, refund_claimed, checked_in_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       reference = excluded.reference,
       user_id = excluded.user_id,
@@ -118,17 +119,18 @@ export function createSqliteRepository(databasePath) {
       hold_expires_at = excluded.hold_expires_at,
       expired_at = excluded.expired_at,
       refund_cents = excluded.refund_cents,
-      refund_claimed = excluded.refund_claimed
+      refund_claimed = excluded.refund_claimed,
+      checked_in_at = excluded.checked_in_at
   `);
   const getBookingByReference = database.prepare(`
     SELECT id, reference, user_id, event_id, tier_id, quantity, total_cents, status,
-      created_at, hold_expires_at, expired_at, refund_cents, refund_claimed
+      created_at, hold_expires_at, expired_at, refund_cents, refund_claimed, checked_in_at
     FROM bookings WHERE reference = ?
   `);
   const hasBookingReference = database.prepare('SELECT 1 FROM bookings WHERE reference = ?');
   const listBookingsByUser = database.prepare(`
     SELECT id, reference, user_id, event_id, tier_id, quantity, total_cents, status,
-      created_at, hold_expires_at, expired_at, refund_cents, refund_claimed
+      created_at, hold_expires_at, expired_at, refund_cents, refund_claimed, checked_in_at
     FROM bookings WHERE user_id = ? ORDER BY rowid DESC
   `);
   const waitlistColumns = `
@@ -214,9 +216,16 @@ export function createSqliteRepository(databasePath) {
         booking.holdExpiresAt ?? Number.MAX_SAFE_INTEGER,
         booking.expiredAt ?? null,
         booking.refundCents ?? null,
-        booking.refundClaimed ? 1 : 0
+        booking.refundClaimed ? 1 : 0,
+        booking.checkedInAt ?? null
       );
       return structuredClone(booking);
+    },
+    async checkInBooking(reference, eventId, checkedInAt) {
+      return database.prepare(`
+        UPDATE bookings SET status = 'checked_in', checked_in_at = ?
+        WHERE reference = ? AND event_id = ? AND status = 'paid'
+      `).run(checkedInAt, reference, eventId).changes === 1;
     },
     async claimBookingRefund(reference, amountCents) {
       return database.prepare(`
@@ -259,7 +268,7 @@ export function createSqliteRepository(databasePath) {
     async listExpiredPendingBookings(now) {
       return database.prepare(`
         SELECT id, reference, user_id, event_id, tier_id, quantity, total_cents, status,
-          created_at, hold_expires_at, expired_at, refund_cents, refund_claimed
+          created_at, hold_expires_at, expired_at, refund_cents, refund_claimed, checked_in_at
         FROM bookings WHERE status = 'pending' AND hold_expires_at <= ?
         ORDER BY hold_expires_at, rowid
       `).all(now).map(bookingFromRow);
@@ -402,7 +411,8 @@ export function createSqliteRepository(databasePath) {
           booking.holdExpiresAt,
           booking.expiredAt ?? null,
           booking.refundCents ?? null,
-          booking.refundClaimed ? 1 : 0
+          booking.refundClaimed ? 1 : 0,
+          booking.checkedInAt ?? null
         );
         database.prepare(`
           UPDATE waitlist_entries SET status = 'accepted', booking_reference = ?

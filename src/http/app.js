@@ -14,6 +14,9 @@ import { createMaintenanceJob } from '../jobs/maintenance.js';
 import { requireRole, requireUser } from './guards.js';
 import { registerAuthRoutes } from '../routes/auth.js';
 import { Router } from './router.js';
+import { createCheckinService } from '../services/checkinService.js';
+import { createRateLimiter } from '../lib/rateLimit.js';
+import { applySecurityHeaders } from './securityHeaders.js';
 
 const MAX_JSON_BYTES = 1_048_576;
 const contentTypes = new Map([
@@ -61,7 +64,9 @@ function errorDetails(error) {
       OFFER_EXPIRED: 409,
       BOOKING_EXPIRED: 409,
       EVENT_STARTED: 409,
-      REFUND_FAILED: 502
+      REFUND_FAILED: 502,
+      DUPLICATE_SCAN: 409,
+      RATE_LIMITED: 429
     };
     const status = statusByCode[error.code] ?? 400;
     return { status, code: error.code, message: error.message };
@@ -73,13 +78,28 @@ function jsonResponse(status, body) {
   return { httpStatus: status, body };
 }
 
-function registerApiRoutes(router, repository, paymentGateway, clock) {
+function registerApiRoutes(router, repository, paymentGateway, clock, {
+  ticketTokenSecret,
+  loginLimiter,
+  checkinLimiter
+}) {
   const eventService = createEventService(repository);
   const waitlistService = createWaitlistService(repository, { clock });
   const seatService = createSeatService(repository, waitlistService, { clock });
-  const bookingService = createBookingService(repository, paymentGateway, { clock, seatService });
+  const bookingService = createBookingService(repository, paymentGateway, {
+    clock,
+    seatService,
+    ticketTokenSecret
+  });
   const maintenanceJob = createMaintenanceJob(repository, { clock, seatService, waitlistService });
-  registerAuthRoutes(router, createAuthService(repository));
+  registerAuthRoutes(router, createAuthService(repository), {
+    beforeLogin: (request) => {
+      if (!loginLimiter.allow(request.socket.remoteAddress ?? 'unknown')) {
+        throw new DomainError('RATE_LIMITED', 'Too many login attempts. Try again later.');
+      }
+    }
+  });
+  const checkinService = createCheckinService(repository, { clock, ticketTokenSecret });
 
   router.add('POST', '/api/events', async ({ request, body }) =>
     jsonResponse(201, await eventService.createEvent(requireRole(requireUser(request), 'organizer').id, body))
@@ -142,6 +162,13 @@ function registerApiRoutes(router, repository, paymentGateway, clock) {
       params.offerId
     ))
   );
+  router.add('POST', '/api/checkin', async ({ request, body }) => {
+    if (!checkinLimiter.allow(request.socket.remoteAddress ?? 'unknown')) {
+      throw new DomainError('RATE_LIMITED', 'Too many check-in attempts. Try again later.');
+    }
+    requireRole(requireUser(request), 'staff');
+    return jsonResponse(200, await checkinService.checkIn(body));
+  });
   return maintenanceJob;
 }
 
@@ -219,15 +246,21 @@ export function createApp({
   router = new Router(),
   repository = createMemoryRepository(),
   paymentGateway = { charge, refund },
-  clock = systemClock
+  clock = systemClock,
+  ticketTokenSecret = process.env.TICKET_TOKEN_SECRET
 } = {}) {
-  const maintenanceJob = registerApiRoutes(router, repository, paymentGateway, clock);
+  const maintenanceJob = registerApiRoutes(router, repository, paymentGateway, clock, {
+    ticketTokenSecret,
+    loginLimiter: createRateLimiter({ limit: 10, windowMs: 15 * 60 * 1000 }),
+    checkinLimiter: createRateLimiter({ limit: 30, windowMs: 60 * 1000 })
+  });
 
   if (!router.match('GET', '/health')) {
     router.add('GET', '/health', () => ({ status: 'ok' }));
   }
 
   const server = createServer(async (request, response) => {
+    applySecurityHeaders(response);
     try {
       const url = new URL(request.url, 'http://localhost');
       const body = await readJsonBody(request);

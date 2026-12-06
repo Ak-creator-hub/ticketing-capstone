@@ -81,6 +81,25 @@ body {
   border: 1px solid var(--border);
   border-radius: 8px;
 }
+.field textarea {
+  width: 100%;
+  min-height: 100px;
+  padding: 8px 10px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+}
+.ticket-code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--ink);
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+}
 
 .checkbox-field { flex-direction: row; align-items: center; }
 .checkbox-field input { width: 18px; min-height: 18px; }
